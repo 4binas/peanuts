@@ -24,6 +24,8 @@ export const ReceiptSchema = z.object({
 	groupId: z.string(),
 	storeName: z.string(),
 	boughtAt: z.iso.datetime(),
+	/** Cents charged in the group's currency; required when the items are in another currency. */
+	chargedAmount: z.number().int().positive().nullable().optional(),
 	items: z.array(ReceiptItemSchema)
 });
 
@@ -65,6 +67,8 @@ class ReceiptRepository {
 		return await db
 			.select({
 				itemId: receipt_item.id,
+				receiptId: receipt.id,
+				chargedAmount: receipt.chargedAmount,
 				buyerId: receipt.boughtById,
 				price: receipt_item.price,
 				userId: receipt_split.userId,
@@ -102,7 +106,8 @@ class ReceiptRepository {
 					boughtById: uploadReceipt.boughtById,
 					groupId: uploadReceipt.groupId,
 					storeName: uploadReceipt.storeName,
-					boughtAt: new Date(uploadReceipt.boughtAt)
+					boughtAt: new Date(uploadReceipt.boughtAt),
+					chargedAmount: uploadReceipt.chargedAmount ?? null
 				})
 				.returning()
 				.then((res) => res[0]);
@@ -119,7 +124,8 @@ class ReceiptRepository {
 				.set({
 					boughtById: data.boughtById,
 					storeName: data.storeName,
-					boughtAt: new Date(data.boughtAt)
+					boughtAt: new Date(data.boughtAt),
+					chargedAmount: data.chargedAmount ?? null
 				})
 				.where(eq(receipt.id, data.id))
 				.returning()

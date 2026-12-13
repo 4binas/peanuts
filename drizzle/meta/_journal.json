@@ -64,6 +64,13 @@
       "when": 1794659907435,
       "tag": "0008_good_living_mummy",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797153130945,
+      "tag": "0009_receipt_charged_amount",
+      "breakpoints": true
     }
   ]
 }

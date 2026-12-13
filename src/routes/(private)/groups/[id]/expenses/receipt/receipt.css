@@ -27,6 +27,25 @@
 		text-transform: uppercase;
 	}
 
+	.currency {
+		all: unset;
+		display: block;
+		width: 100%;
+		text-align: center;
+		font-size: 1rem;
+		cursor: pointer;
+	}
+
+	.charged {
+		padding-top: 0;
+		margin-top: 0;
+	}
+
+	.charged-hint {
+		font-size: 0.75rem;
+		opacity: 0.8;
+	}
+
 	.items_head {
 		display: grid;
 		grid-template-columns: 1fr 2rem 5rem;

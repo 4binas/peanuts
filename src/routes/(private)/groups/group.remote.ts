@@ -8,6 +8,7 @@ import {
 } from '$lib/server/services/notificationService';
 import { error, redirect } from '@sveltejs/kit';
 import * as v from 'valibot';
+import { CURRENCIES } from '$lib/currency';
 import z from 'zod';
 
 export const getGroups = query(async () => {
@@ -34,7 +35,7 @@ export const getGroupById = query(v.string(), async (id: string) => {
 export const createGroup = form(
 	v.object({
 		name: v.pipe(v.string(), v.nonEmpty()),
-		currency: v.pipe(v.string(), v.length(3), v.nonEmpty())
+		currency: v.pipe(v.string(), v.trim(), v.toUpperCase(), v.picklist(CURRENCIES))
 	}),
 	async ({ name, currency }) => {
 		const user = requireUser();

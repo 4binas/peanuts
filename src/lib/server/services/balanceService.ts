@@ -1,9 +1,12 @@
 export type SplitRow = {
 	itemId: string;
 	buyerId: string;
-	price: number; // cents
+	price: number; // cents, in the receipt's currency
 	userId: string;
 	splitPercentage: number;
+	receiptId?: string;
+	/** Cents actually charged in the group's currency, when the receipt is in another currency. */
+	chargedAmount?: number | null;
 };
 
 export type PaymentRow = { fromUserId: string; toUserId: string; amount: number }; // cents
@@ -35,6 +38,32 @@ export function allocateCents(totalCents: number, weights: number[]): number[] {
 }
 
 /**
+ * Item prices in cents of the group's currency, for items of receipts paid in another currency.
+ * The charged amount is spread over the items in proportion to their price on the receipt,
+ * so the converted prices add up exactly to what was charged.
+ */
+function groupCurrencyPrices(splits: SplitRow[]): Map<string, number> {
+	const receipts = new Map<string, { charged: number; items: Map<string, number> }>();
+	for (const s of splits) {
+		if (s.chargedAmount == null || s.receiptId == null) continue;
+		const r = receipts.get(s.receiptId) ?? { charged: s.chargedAmount, items: new Map() };
+		r.items.set(s.itemId, s.price);
+		receipts.set(s.receiptId, r);
+	}
+
+	const prices = new Map<string, number>();
+	for (const { charged, items } of receipts.values()) {
+		const ids = [...items.keys()].sort();
+		const converted = allocateCents(
+			charged,
+			ids.map((id) => items.get(id)!)
+		);
+		ids.forEach((id, i) => prices.set(id, converted[i]));
+	}
+	return prices;
+}
+
+/**
  * Net balance per user in whole cents: positive means the user is owed money,
  * negative means they owe. Balances of all users always sum to zero.
  */
@@ -45,10 +74,13 @@ export function computeBalances(splits: SplitRow[], payments: PaymentRow[]): Bal
 	const items = new Map<string, SplitRow[]>();
 	for (const s of splits) items.set(s.itemId, [...(items.get(s.itemId) ?? []), s]);
 
+	const itemPrices = groupCurrencyPrices(splits);
+
 	for (const itemSplits of items.values()) {
 		// Stable order so rounding always favours the same person for the same item
 		const ordered = [...itemSplits].sort((a, b) => a.userId.localeCompare(b.userId));
-		const { price, buyerId } = ordered[0];
+		const { buyerId } = ordered[0];
+		const price = itemPrices.get(ordered[0].itemId) ?? ordered[0].price;
 		const shares = allocateCents(
 			price,
 			ordered.map((s) => s.splitPercentage)

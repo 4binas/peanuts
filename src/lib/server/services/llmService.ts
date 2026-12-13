@@ -3,8 +3,14 @@ import { zodTextFormat } from 'openai/helpers/zod';
 import { env } from '$env/dynamic/private';
 import { ReceiptItemSchema, ReceiptSchema } from '../repository/receptRepository';
 import * as z from 'zod';
+import { normalizeCurrency } from '$lib/currency';
 
-const llmReceiptSchema = ReceiptSchema.omit({ boughtById: true, id: true, groupId: true }).extend({
+const llmReceiptSchema = ReceiptSchema.omit({
+	boughtById: true,
+	id: true,
+	groupId: true,
+	chargedAmount: true
+}).extend({
 	items: z.array(ReceiptItemSchema.omit({ receiptSplit: true }))
 });
 type LlmReceiptSchema = z.infer<typeof llmReceiptSchema>;
@@ -38,7 +44,9 @@ export const generateTextFromImage = async (image_base64: string): Promise<strin
 	return response.choices[0].message.content || '';
 };
 
-export const generateReciptFromImage = async (image_base64: string): Promise<LlmReceiptSchema> => {
+export const generateReciptFromImage = async (
+	image_base64: string
+): Promise<LlmReceiptSchema & { currency: string | null }> => {
 	const openai = getLLMService();
 	const response = await openai.chat.completions.create({
 		model: env.LLM_MODEL,
@@ -48,7 +56,7 @@ export const generateReciptFromImage = async (image_base64: string): Promise<Llm
 				content: [
 					{
 						type: 'text',
-						text: `Extract the receipt information from this image. All monetary values must be expressed as decimal values. Generate a structured JSON output for ${zodTextFormat(llmReceiptSchema, 'receipt')}`
+						text: `Extract the receipt information from this image. All monetary values must be expressed as decimal values. Give each item's currency as an ISO 4217 code (e.g. CHF, EUR, USD). Generate a structured JSON output for ${zodTextFormat(llmReceiptSchema, 'receipt')}`
 					},
 					{
 						type: 'image_url',
@@ -82,5 +90,8 @@ export const generateReciptFromImage = async (image_base64: string): Promise<Llm
 		price: Math.round(item.price * 100)
 	}));
 
-	return receipt;
+	// One currency per receipt; null when the receipt's currency could not be recognised
+	const currency = normalizeCurrency(receipt.items.find((i) => i.currency)?.currency);
+
+	return { ...receipt, currency };
 };

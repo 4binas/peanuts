@@ -13,12 +13,13 @@ import {
 } from '$lib/server/repository/receptRepository';
 import { generateReciptFromImage } from '$lib/server/services/llmService';
 import {
-	formatAmount,
 	NotificationType,
 	notifyGroup,
 	receiptCurrency,
 	receiptTotal
 } from '$lib/server/services/notificationService';
+import { groupRepository } from '$lib/server/repository/groupRepository';
+import { formatCents, isCurrency } from '$lib/currency';
 import { error } from '@sveltejs/kit';
 import * as v from 'valibot';
 
@@ -49,18 +50,49 @@ function receiptUserIds(data: CreateReceipt) {
 }
 
 function describeReceipt(
-	receipt: { storeName: string; items: { price: number; currency: string }[] },
+	receipt: {
+		storeName: string;
+		chargedAmount?: number | null;
+		items: { price: number; currency: string }[];
+	},
 	groupCurrency: string
 ) {
-	const amount = formatAmount(receiptTotal(receipt), receiptCurrency(receipt, groupCurrency));
+	let amount = formatCents(receiptTotal(receipt), receiptCurrency(receipt, groupCurrency));
+	if (receipt.chargedAmount != null) {
+		amount += `, charged ${formatCents(receipt.chargedAmount, groupCurrency)}`;
+	}
 	return `"${receipt.storeName}" (${amount})`;
+}
+
+/**
+ * Enforces one currency per receipt. A receipt in the group's currency has no charged amount;
+ * a receipt in another currency must say what was charged in the group's currency.
+ */
+async function normalizeReceiptCurrency<T extends CreateReceipt>(data: T): Promise<T> {
+	const group = await groupRepository.getGroup(data.groupId);
+	if (!group) error(404, 'Group not found');
+
+	const currencies = new Set(data.items.map((i) => i.currency.trim().toUpperCase()));
+	if (currencies.size > 1) error(400, 'All items of a receipt must use the same currency');
+	const groupCurrency = group.currency.toUpperCase();
+	const currency = [...currencies][0] ?? groupCurrency;
+	if (!isCurrency(currency)) error(400, `Unsupported currency: ${currency}`);
+
+	const items = data.items.map((i) => ({ ...i, currency }));
+	if (currency === groupCurrency) return { ...data, items, chargedAmount: null };
+
+	if (!data.chargedAmount || data.chargedAmount <= 0) {
+		error(400, `Enter the amount charged in ${group.currency}`);
+	}
+	return { ...data, items };
 }
 
 export const createReceipt = command(CreateReceiptSchema, async (data) => {
 	const user = await requireGroupMember(data.groupId);
 	await requireUsersInGroup(data.groupId, receiptUserIds(data));
 
-	const receipt = await receiptRepository.createReceipt({ ...data });
+	data = await normalizeReceiptCurrency(data);
+	const receipt = await receiptRepository.createReceipt(data);
 
 	await notifyGroup({
 		groupId: data.groupId,
@@ -107,6 +139,7 @@ export const patchReceipt = command(ReceiptSchema, async (data) => {
 	const user = await requireGroupMember(data.groupId);
 	await requireUsersInGroup(data.groupId, receiptUserIds(data));
 
+	data = await normalizeReceiptCurrency(data);
 	const receipt = await receiptRepository.updateReceipt(data);
 
 	await notifyGroup({

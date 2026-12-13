@@ -6,8 +6,10 @@ import {
 	requireUsersInGroup
 } from '$lib/server/guards';
 import { paymentRepository } from '$lib/server/repository/paymentRepository';
+import { formatCents } from '$lib/currency';
+import { groupRepository } from '$lib/server/repository/groupRepository';
+import { error } from '@sveltejs/kit';
 import {
-	formatAmount,
 	memberName,
 	NotificationType,
 	notifyGroup
@@ -21,7 +23,7 @@ function describePayment(
 ) {
 	const from = memberName(members, payment.fromUserId, recipientId);
 	const to = memberName(members, payment.toUserId, recipientId);
-	return `${formatAmount(payment.amount, payment.currency)} from ${from} to ${to}`;
+	return `${formatCents(payment.amount, payment.currency)} from ${from} to ${to}`;
 }
 
 export const createPayment = form(
@@ -30,18 +32,21 @@ export const createPayment = form(
 		fromUserId: v.pipe(v.string(), v.nonEmpty()),
 		toUserId: v.pipe(v.string(), v.nonEmpty()),
 		groupId: v.pipe(v.string(), v.nonEmpty()),
-		currency: v.pipe(v.string(), v.length(3), v.nonEmpty()),
 		amount: v.pipe(v.number()),
 		description: v.pipe(v.string())
 	}),
-	async ({ fromUserId, toUserId, currency, amount, description, groupId, paymentId }) => {
+	async ({ fromUserId, toUserId, amount, description, groupId, paymentId }) => {
 		const user = await requireGroupMember(groupId);
 		await requireUsersInGroup(groupId, [fromUserId, toUserId]);
+
+		// Payments settle balances, which are kept in the group's currency
+		const group = await groupRepository.getGroup(groupId);
+		if (!group) error(404, 'Group not found');
 
 		const values = {
 			groupId: groupId,
 			amount: parseInt((amount * 100).toFixed(0)),
-			currency: currency,
+			currency: group.currency,
 			description: description,
 			fromUserId: fromUserId,
 			toUserId: toUserId
