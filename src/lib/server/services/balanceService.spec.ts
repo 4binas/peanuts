@@ -48,3 +48,54 @@ describe('computeBalances', () => {
 		expect(balances.reduce((a, b) => a + b.balanceCents, 0)).toBe(0);
 	});
 });
+
+describe('computeBalances with a receipt in another currency', () => {
+	const row = (
+		itemId: string,
+		price: number,
+		userId: string,
+		pct: number,
+		chargedAmount: number | null
+	): SplitRow => ({
+		itemId,
+		receiptId: chargedAmount == null ? 'chf-receipt' : 'eur-receipt',
+		chargedAmount,
+		buyerId: 'alice',
+		price,
+		userId,
+		splitPercentage: pct
+	});
+
+	it('splits the charged amount instead of the foreign prices', () => {
+		// 30.00 EUR + 10.00 EUR, card charged 36.00 CHF -> 27.00 and 9.00 CHF
+		const splits = [
+			row('a', 3000, 'alice', 50, 3600),
+			row('a', 3000, 'bob', 50, 3600),
+			row('b', 1000, 'bob', 100, 3600)
+		];
+		expect(computeBalances(splits, [])).toEqual([
+			{ userId: 'bob', balanceCents: -(1350 + 900) },
+			{ userId: 'alice', balanceCents: 1350 + 900 }
+		]);
+	});
+
+	it('converted item prices add up exactly to the charged amount', () => {
+		// Three items of 1.00 EUR charged 1.00 CHF: shares of 34/33/33 cents, none lost
+		const splits = ['x', 'y', 'z'].map((id) => row(id, 100, 'bob', 100, 100));
+		expect(computeBalances(splits, [])).toEqual([
+			{ userId: 'bob', balanceCents: -100 },
+			{ userId: 'alice', balanceCents: 100 }
+		]);
+	});
+
+	it('mixes receipts in the group currency and in another currency', () => {
+		const splits = [
+			row('chf', 2000, 'bob', 100, null), // 20.00 CHF, unchanged
+			row('eur', 5210, 'bob', 100, 4730) // 52.10 EUR charged 47.30 CHF
+		];
+		expect(computeBalances(splits, [])).toEqual([
+			{ userId: 'bob', balanceCents: -6730 },
+			{ userId: 'alice', balanceCents: 6730 }
+		]);
+	});
+});

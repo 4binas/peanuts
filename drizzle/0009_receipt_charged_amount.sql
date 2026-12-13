@@ -1,0 +1,1 @@
+ALTER TABLE "receipt" ADD COLUMN "charged_amount" integer;

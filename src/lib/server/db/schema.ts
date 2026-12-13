@@ -116,6 +116,9 @@ export const receipt = pgTable('receipt', {
 		.references(() => group.id),
 	storeName: text('store_name').notNull(),
 	boughtAt: timestamp('bought_at').defaultNow().notNull(),
+	// What the buyer was actually charged, in cents of the group's currency. Only set when the
+	// receipt's currency differs from the group's; item prices are then scaled to this total.
+	chargedAmount: integer('charged_amount'),
 	createdAt: timestamp('created_at').defaultNow().notNull(),
 	updatedAt: timestamp('updated_at')
 		.defaultNow()

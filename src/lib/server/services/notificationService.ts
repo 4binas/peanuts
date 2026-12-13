@@ -29,10 +29,6 @@ type NotifyGroupInput = {
 	message: (ctx: { recipientId: string; members: Members; currency: string }) => string;
 };
 
-export function formatAmount(cents: number, currency: string) {
-	return `${(cents / 100).toFixed(2)} ${currency}`;
-}
-
 export function memberName(members: Members, userId: string, recipientId?: string) {
 	if (userId === recipientId) return 'you';
 	return members.find((m) => m.userId === userId)?.user.name ?? 'someone';

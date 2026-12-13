@@ -6,6 +6,7 @@
 	import { listPayments } from './add/payment.remote';
 	import { getGroup } from '../groupContext';
 	import { exportJSON } from '$lib/client/util';
+	import { formatCents } from '$lib/currency';
 
 	let groupFn = getGroup();
 	let group = $derived(groupFn());
@@ -50,8 +51,7 @@
 						</div>
 						<div class="text-center"></div>
 						<div class="text-end">
-							{payment.amount / 100}
-							{payment.currency}
+							{formatCents(payment.amount, payment.currency)}
 						</div>
 					</button>
 				</li>

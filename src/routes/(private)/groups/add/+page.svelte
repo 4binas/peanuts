@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { CURRENCIES } from '$lib/currency';
 	import { createGroup } from '../group.remote';
 </script>
 
@@ -12,7 +13,11 @@
 	</label>
 	<label>
 		Currency:
-		<input {...createGroup.fields.currency.as('text')} defaultValue="CHF" value="CHF" />
+		<select {...createGroup.fields.currency.as('select')}>
+			{#each CURRENCIES as code (code)}
+				<option value={code} selected={code === 'CHF'}>{code}</option>
+			{/each}
+		</select>
 	</label>
 	<button type="submit">Add</button>
 </form>

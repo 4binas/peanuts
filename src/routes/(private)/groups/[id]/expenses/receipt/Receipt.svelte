@@ -19,6 +19,7 @@
 
 	import { resolve } from '$app/paths';
 	import Barcode from './Barcode.svelte';
+	import { CURRENCIES, normalizeCurrency } from '$lib/currency';
 
 	type ReceiptItemWithID = ReceiptItem & { id: ZodUUID };
 
@@ -38,6 +39,16 @@
 	);
 	let boughtById = $derived('');
 
+	// One currency per receipt; empty means "the group's currency"
+	let selectedCurrency = $state('');
+	const currency = $derived(selectedCurrency || group?.currency.toUpperCase() || 'CHF');
+	const currencyOptions = $derived([...new Set([currency, ...CURRENCIES])]);
+	const isForeignCurrency = $derived(!!group && currency !== group.currency.toUpperCase());
+	// What was actually charged in the group's currency, e.g. 47.3
+	let chargedInput: number | null = $state(null);
+	const chargedCents = $derived(Math.round((chargedInput ?? 0) * 100));
+	let currencyErrorMsg = $state('');
+
 	const setReceipt = async (id: string) => {
 		const receipt = await getReceipt({ receiptId: id });
 		if (receipt) {
@@ -53,6 +64,8 @@
 			}));
 			storeName = receipt.storeName;
 			boughtAt = receipt.boughtAt;
+			selectedCurrency = normalizeCurrency(receipt.items[0]?.currency) ?? '';
+			chargedInput = receipt.chargedAmount != null ? receipt.chargedAmount / 100 : null;
 			boughtById = receipt.boughtById;
 		}
 	};
@@ -75,7 +88,7 @@
 				name: '',
 				price: 0,
 				id: uuidv4(),
-				currency: 'CHF',
+				currency,
 				receiptSplit: defaultReceiptSplit
 			}
 		];
@@ -86,8 +99,6 @@
 	};
 
 	const total = $derived((items.reduce((acc, item) => acc + item.price, 0) / 100).toFixed(2));
-
-	const currency = 'CHF';
 
 	let fileInput: HTMLInputElement;
 
@@ -183,6 +194,8 @@
 			}));
 
 			storeName = parseReceiptImage.result.receipt.storeName;
+			selectedCurrency = parseReceiptImage.result.receipt.currency ?? '';
+			chargedInput = null;
 			const parsedDate = new Date(parseReceiptImage.result.receipt.boughtAt);
 			if (Math.abs(differenceInDays(parsedDate, new Date())) <= 30) {
 				boughtAt = parsedDate;
@@ -198,6 +211,13 @@
 		if (!user) return;
 		if (!group) return;
 
+		if (isForeignCurrency && chargedCents <= 0) {
+			currencyErrorMsg = `Enter the amount charged in ${group.currency}`;
+			return;
+		}
+		currencyErrorMsg = '';
+		const chargedAmount = isForeignCurrency ? chargedCents : null;
+
 		if (receiptId && boughtById) {
 			await patchReceipt({
 				id: receiptId,
@@ -205,10 +225,11 @@
 				boughtAt: boughtAt.toISOString(),
 				groupId: group.id,
 				boughtById: boughtById,
+				chargedAmount,
 				items: items.map((item) => ({
 					name: item.name,
 					price: item.price,
-					currency: item.currency,
+					currency,
 					receiptSplit: item.receiptSplit
 				}))
 			});
@@ -218,10 +239,11 @@
 				boughtAt: boughtAt.toISOString(),
 				groupId: group.id,
 				boughtById: user.id,
+				chargedAmount,
 				items: items.map((item) => ({
 					name: item.name,
 					price: item.price,
-					currency: item.currency,
+					currency,
 					receiptSplit: item.receiptSplit
 				}))
 			});
@@ -229,6 +251,8 @@
 		items = [];
 		storeName = '';
 		boughtAt = new Date();
+		selectedCurrency = '';
+		chargedInput = null;
 		goto(resolve(`/groups/${group.id}/expenses`));
 	};
 
@@ -321,6 +345,16 @@
 			boughtAt = new Date(`${e.currentTarget.value}`);
 		}}
 	/>
+	<select
+		class="currency"
+		aria-label="Receipt currency"
+		value={currency}
+		onchange={(e) => (selectedCurrency = e.currentTarget.value)}
+	>
+		{#each currencyOptions as code (code)}
+			<option value={code} selected={code === currency}>{code}</option>
+		{/each}
+	</select>
 	<div class="overflow-x-auto">
 		<div class="items">
 			<!-- head -->
@@ -386,6 +420,27 @@
 			<div class="item name">Total {currency}</div>
 			<div class="price-title item">{total}</div>
 		</div>
+		{#if isForeignCurrency && group}
+			<label class="total charged">
+				<span class="item name">Charged {group.currency}</span>
+				<input
+					type="number"
+					class="item price"
+					step="0.01"
+					min="0"
+					inputmode="decimal"
+					placeholder="0.00"
+					bind:value={chargedInput}
+					oninput={() => (currencyErrorMsg = '')}
+				/>
+			</label>
+			<p class="charged-hint">
+				What your card was charged. Items are split in proportion to their {currency} price.
+			</p>
+		{/if}
+		{#if currencyErrorMsg}
+			<p class="text-red-400">{currencyErrorMsg}</p>
+		{/if}
 		<div class="barcode">
 			<div class="dark:invert"><Barcode /></div>
 

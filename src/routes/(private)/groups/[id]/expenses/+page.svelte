@@ -7,6 +7,7 @@
 	import { getExpenses } from './expenses.remote';
 	import { flip } from 'svelte/animate';
 	import { exportJSON } from '$lib/client/util';
+	import { formatCents } from '$lib/currency';
 
 	const getGroupFn = getGroup();
 	const group = $derived(getGroupFn());
@@ -122,8 +123,15 @@
 							{expense.storeName}
 						</div>
 						<div class="text-end">
-							{expense.items.reduce((acc, item) => acc + item.price, 0) / 100}
-							{expense.items[0]?.currency}
+							{formatCents(
+								expense.items.reduce((acc, item) => acc + item.price, 0),
+								expense.items[0]?.currency ?? group?.currency ?? ''
+							)}
+							{#if expense.chargedAmount != null && group}
+								<div class="text-xs opacity-70">
+									({formatCents(expense.chargedAmount, group.currency)})
+								</div>
+							{/if}
 						</div>
 						<div class="text-start">
 							U: {new Date(expense.updatedAt).toLocaleDateString()}

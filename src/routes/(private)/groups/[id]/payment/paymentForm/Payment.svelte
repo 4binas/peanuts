@@ -68,13 +68,7 @@
 					{...createPayment.fields.amount.as('number')}
 					value={payment?.current?.amount ? payment.current.amount / 100 : undefined}
 				/>
-				<select
-					class="select join-item w-full border border-black"
-					{...createPayment.fields.currency.as('text')}
-					value={payment?.current?.currency || 'CHF'}
-				>
-					<option value="CHF" selected>CHF</option>
-				</select>
+				<span class="join-item flex items-center border border-black px-4">{group.currency}</span>
 			</div>
 		</fieldset>
 		<fieldset class="fieldset w-full">
