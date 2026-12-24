@@ -90,7 +90,7 @@
 	.split-bar {
 		display: flex;
 		gap: 2px;
-		height: 0.25rem;
+		height: 0.5rem;
 		margin: 0.125rem 0 0.5rem;
 	}
 
@@ -99,9 +99,49 @@
 	}
 
 	.swatch {
-		width: 0.625rem;
-		height: 0.625rem;
+		width: 0.875rem;
+		height: 0.875rem;
 		flex-shrink: 0;
+	}
+
+	/* One black and white fill per member; currentColor keeps them readable in dark mode */
+	.split-bar div,
+	.swatch {
+		border: 1px solid currentColor;
+	}
+
+	[data-pattern='0'] {
+		background: currentColor;
+	}
+
+	[data-pattern='1'] {
+		background: repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 5px);
+	}
+
+	[data-pattern='2'] {
+		background: radial-gradient(circle, currentColor 0.9px, transparent 1.1px) 0 0 / 4px 4px;
+	}
+
+	[data-pattern='3'] {
+		background: color-mix(in oklab, currentColor 40%, transparent);
+	}
+
+	[data-pattern='4'] {
+		background: transparent;
+	}
+
+	[data-pattern='5'] {
+		background: repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 4px);
+	}
+
+	[data-pattern='6'] {
+		background:
+			repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 4px),
+			repeating-linear-gradient(-45deg, currentColor 0 1px, transparent 1px 4px);
+	}
+
+	[data-pattern='7'] {
+		background: repeating-linear-gradient(90deg, currentColor 0 6px, transparent 6px 9px);
 	}
 
 	.shares {

@@ -104,25 +104,16 @@
 	const memberName = (userId: string) =>
 		group?.members.find((member) => member.userId === userId)?.user.name ?? 'Former member';
 
-	const SHARE_COLORS = [
-		'#3b78b5',
-		'#d98324',
-		'#4f9a5b',
-		'#b8559a',
-		'#c94f4f',
-		'#7a6bc4',
-		'#2f9c9c',
-		'#94802b'
-	];
+	// Number of [data-pattern] fills in receipt.css
+	const PATTERN_COUNT = 8;
 
 	const memberIndex = (userId: string) =>
 		group?.members.findIndex((member) => member.userId === userId) ?? -1;
 
-	/** Fixed colour per member, so a person looks the same on every item. */
-	const memberColor = (userId: string) => {
+	/** Fixed fill pattern per member, so a person looks the same on every item. */
+	const memberPattern = (userId: string) => {
 		const index = memberIndex(userId);
-		if (index < 0) return '#808080';
-		return SHARE_COLORS[index] ?? `hsl(${(index * 137.5) % 360} 45% 50%)`;
+		return index < 0 ? undefined : index % PATTERN_COUNT;
 	};
 
 	/** Everyone who pays part of the item, in the same order as the group's members. */
@@ -473,7 +464,7 @@
 							{#each payers(item) as split (split.userId)}
 								<div
 									style:flex-grow={split.splitPercentage}
-									style:background={memberColor(split.userId)}
+									data-pattern={memberPattern(split.userId)}
 								></div>
 							{/each}
 						</div>
@@ -499,13 +490,13 @@
 					{#each shares as share (share.userId)}
 						<div
 							style:flex-grow={Math.max(share.amount, 0)}
-							style:background={memberColor(share.userId)}
+							data-pattern={memberPattern(share.userId)}
 						></div>
 					{/each}
 				</div>
 				{#each shares as share (share.userId)}
 					<div class="share">
-						<span class="swatch" style:background={memberColor(share.userId)}></span>
+						<span class="swatch" data-pattern={memberPattern(share.userId)}></span>
 						<span class="share-name">{memberName(share.userId)}</span>
 						<strong>{share.percentage}%</strong>
 						<span class="price">{(share.amount / 100).toFixed(2)}</span>
