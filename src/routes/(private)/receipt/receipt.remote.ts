@@ -22,6 +22,7 @@ import { groupRepository } from '$lib/server/repository/groupRepository';
 import { formatCents, isCurrency } from '$lib/currency';
 import { error } from '@sveltejs/kit';
 import * as v from 'valibot';
+import { getBalaceSheet, getExpenses } from '../groups/[id]/expenses/expenses.remote';
 
 export const parseReceiptImage = form(
 	v.object({
@@ -43,6 +44,14 @@ export const parseReceiptImage = form(
 		}
 	}
 );
+
+/**
+ * Sends the group's current expenses and balances along with the response. The client keeps
+ * query results after leaving a page, so without this they would stay outdated.
+ */
+async function refreshExpenses(groupId: string) {
+	await Promise.all([getExpenses({ groupId }).refresh(), getBalaceSheet({ groupId }).refresh()]);
+}
 
 /** Buyer and everyone an item is split with must belong to the receipt's group. */
 function receiptUserIds(data: CreateReceipt) {
@@ -101,6 +110,7 @@ export const createReceipt = command(CreateReceiptSchema, async (data) => {
 		entityId: receipt.id,
 		message: ({ currency }) => `added the expense ${describeReceipt(data, currency)}`
 	});
+	await refreshExpenses(data.groupId);
 
 	return receipt;
 });
@@ -121,6 +131,7 @@ export const deleteReceipt = command(
 			type: NotificationType.expenseDeleted,
 			message: ({ currency }) => `deleted the expense ${describeReceipt(receipt, currency)}`
 		});
+		await refreshExpenses(receipt.groupId);
 	}
 );
 
@@ -149,6 +160,7 @@ export const patchReceipt = command(ReceiptSchema, async (data) => {
 		entityId: receipt.id,
 		message: ({ currency }) => `updated the expense ${describeReceipt(data, currency)}`
 	});
+	await Promise.all([refreshExpenses(data.groupId), getReceipt({ receiptId: data.id }).refresh()]);
 
 	return receipt;
 });
