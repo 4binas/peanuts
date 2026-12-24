@@ -104,11 +104,32 @@
 	const memberName = (userId: string) =>
 		group?.members.find((member) => member.userId === userId)?.user.name ?? 'Former member';
 
-	/** Everyone who pays part of the item, biggest share first. */
+	const SHARE_COLORS = [
+		'#3b78b5',
+		'#d98324',
+		'#4f9a5b',
+		'#b8559a',
+		'#c94f4f',
+		'#7a6bc4',
+		'#2f9c9c',
+		'#94802b'
+	];
+
+	const memberIndex = (userId: string) =>
+		group?.members.findIndex((member) => member.userId === userId) ?? -1;
+
+	/** Fixed colour per member, so a person looks the same on every item. */
+	const memberColor = (userId: string) => {
+		const index = memberIndex(userId);
+		if (index < 0) return '#808080';
+		return SHARE_COLORS[index] ?? `hsl(${(index * 137.5) % 360} 45% 50%)`;
+	};
+
+	/** Everyone who pays part of the item, in the same order as the group's members. */
 	const payers = (item: ReceiptItemWithID) =>
 		item.receiptSplit
 			.filter((split) => split.splitPercentage > 0)
-			.sort((a, b) => b.splitPercentage - a.splitPercentage);
+			.sort((a, b) => memberIndex(a.userId) - memberIndex(b.userId));
 
 	/** What each person pays of the whole receipt, rounded per item like the group balances. */
 	const shares = $derived.by(() => {
@@ -123,14 +144,11 @@
 				cents[split.userId] = (cents[split.userId] ?? 0) + amounts[i];
 			});
 		}
-		const people = Object.entries(cents)
-			.filter(([, amount]) => amount !== 0)
-			.sort(([, a], [, b]) => b - a);
-		const percentages = allocateCents(
-			100,
-			people.map(([, amount]) => amount)
-		);
-		return people.map(([userId, amount], i) => ({ userId, amount, percentage: percentages[i] }));
+		const paying = new Set(items.flatMap((item) => payers(item).map((split) => split.userId)));
+		return Object.entries(cents)
+			.filter(([userId]) => paying.has(userId))
+			.map(([userId, amount]) => ({ userId, amount }))
+			.sort((a, b) => memberIndex(a.userId) - memberIndex(b.userId));
 	});
 
 	let fileInput: HTMLInputElement;
@@ -440,9 +458,21 @@
 								inputmode="decimal"
 							/>
 						</div>
+						<div class="split-bar" aria-hidden="true">
+							{#each payers(item) as split (split.userId)}
+								<div
+									style:flex-grow={split.splitPercentage}
+									style:background={memberColor(split.userId)}
+								></div>
+							{/each}
+						</div>
 						<ul class="item-split" aria-label="Who pays">
 							{#each payers(item) as split (split.userId)}
-								<li>{memberName(split.userId)} <strong>{split.splitPercentage}%</strong></li>
+								<li title={memberName(split.userId)}>
+									<span class="swatch" style:background={memberColor(split.userId)}></span>
+									<span class="sr-only">{memberName(split.userId)}</span>
+									{split.splitPercentage}%
+								</li>
 							{/each}
 						</ul>
 						<div class="item-actions">
@@ -463,13 +493,19 @@
 		</div>
 		{#if shares.length > 0}
 			<section class="shares" aria-label="Who pays">
-				<div class="item-title">Who pays</div>
+				<div class="split-bar" aria-hidden="true">
+					{#each shares as share (share.userId)}
+						<div
+							style:flex-grow={Math.max(share.amount, 0)}
+							style:background={memberColor(share.userId)}
+						></div>
+					{/each}
+				</div>
 				{#each shares as share (share.userId)}
 					<div class="share">
+						<span class="swatch" style:background={memberColor(share.userId)}></span>
 						<span class="share-name">{memberName(share.userId)}</span>
-						<strong>{share.percentage}%</strong>
 						<span class="price">{(share.amount / 100).toFixed(2)}</span>
-						<div class="share-bar"><div style:width="{share.percentage}%"></div></div>
 					</div>
 				{/each}
 			</section>
