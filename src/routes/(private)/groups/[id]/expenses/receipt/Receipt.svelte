@@ -233,25 +233,28 @@
 		items = items.filter((item) => item.id !== id);
 	};
 
-	$effect(() => {
-		if (parseReceiptImage.result?.receipt) {
-			items = parseReceiptImage.result.receipt.items.map((item) => ({
+	// Fill the form once per scan. The result outlives this component, so reading it in an
+	// effect would refill the form with the last scan whenever a receipt is opened.
+	const scanForm = parseReceiptImage.enhance(async (instance) => {
+		try {
+			if (!(await instance.submit())) return;
+			const scanned = instance.result?.receipt;
+			if (!scanned) return;
+
+			items = scanned.items.map((item) => ({
 				name: item.name,
 				price: item.price,
 				id: uuidv4(),
 				currency: item.currency,
 				receiptSplit: defaultReceiptSplit
 			}));
-
-			storeName = parseReceiptImage.result.receipt.storeName;
-			selectedCurrency = parseReceiptImage.result.receipt.currency ?? '';
+			storeName = scanned.storeName;
+			selectedCurrency = scanned.currency ?? '';
 			chargedInput = null;
-			const parsedDate = new Date(parseReceiptImage.result.receipt.boughtAt);
-			if (Math.abs(differenceInDays(parsedDate, new Date())) <= 30) {
-				boughtAt = parsedDate;
-			} else {
-				boughtAt = new Date();
-			}
+			const parsedDate = new Date(scanned.boughtAt);
+			boughtAt = Math.abs(differenceInDays(parsedDate, new Date())) <= 30 ? parsedDate : new Date();
+			instance.element.reset();
+		} finally {
 			imageLoading = false;
 		}
 	});
@@ -354,12 +357,7 @@
 
 <div class="receipt">
 	<div>
-		<form
-			bind:this={form}
-			{...parseReceiptImage}
-			enctype="multipart/form-data"
-			class="grid justify-end"
-		>
+		<form bind:this={form} {...scanForm} enctype="multipart/form-data" class="grid justify-end">
 			<!-- form content goes here -->
 
 			<!-- <input {...createReceipt.fields.prompt.as('text')} /> -->
