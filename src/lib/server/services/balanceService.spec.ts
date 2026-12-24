@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { allocateCents, computeBalances, type SplitRow } from './balanceService';
+import { allocateCents } from '$lib/allocateCents';
+import { computeBalances, type SplitRow } from './balanceService';
 
 describe('allocateCents', () => {
 	it('always sums to the total', () => {

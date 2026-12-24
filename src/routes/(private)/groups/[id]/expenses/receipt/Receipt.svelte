@@ -19,6 +19,7 @@
 
 	import { resolve } from '$app/paths';
 	import Barcode from './Barcode.svelte';
+	import { allocateCents } from '$lib/allocateCents';
 	import { CURRENCIES, normalizeCurrency } from '$lib/currency';
 
 	type ReceiptItemWithID = ReceiptItem & { id: ZodUUID };
@@ -100,6 +101,38 @@
 
 	const total = $derived((items.reduce((acc, item) => acc + item.price, 0) / 100).toFixed(2));
 
+	const memberName = (userId: string) =>
+		group?.members.find((member) => member.userId === userId)?.user.name ?? 'Former member';
+
+	/** Everyone who pays part of the item, biggest share first. */
+	const payers = (item: ReceiptItemWithID) =>
+		item.receiptSplit
+			.filter((split) => split.splitPercentage > 0)
+			.sort((a, b) => b.splitPercentage - a.splitPercentage);
+
+	/** What each person pays of the whole receipt, rounded per item like the group balances. */
+	const shares = $derived.by(() => {
+		const cents: Record<string, number> = {};
+		for (const item of items) {
+			const splits = [...item.receiptSplit].sort((a, b) => a.userId.localeCompare(b.userId));
+			const amounts = allocateCents(
+				item.price,
+				splits.map((split) => split.splitPercentage)
+			);
+			splits.forEach((split, i) => {
+				cents[split.userId] = (cents[split.userId] ?? 0) + amounts[i];
+			});
+		}
+		const people = Object.entries(cents)
+			.filter(([, amount]) => amount !== 0)
+			.sort(([, a], [, b]) => b - a);
+		const percentages = allocateCents(
+			100,
+			people.map(([, amount]) => amount)
+		);
+		return people.map(([userId, amount], i) => ({ userId, amount, percentage: percentages[i] }));
+	});
+
 	let fileInput: HTMLInputElement;
 
 	let form: HTMLFormElement;
@@ -166,7 +199,10 @@
 		splitInputs.forEach(
 			(input, index) =>
 				(input.value = (
-					items.find((item) => item.id === currentItem)?.receiptSplit[index]?.splitPercentage || 0
+					items
+						.find((item) => item.id === currentItem)
+						?.receiptSplit.find((split) => split.userId === group?.members[index].userId)
+						?.splitPercentage || 0
 				).toString())
 		);
 		splitModal.showModal();
@@ -404,6 +440,11 @@
 								inputmode="decimal"
 							/>
 						</div>
+						<ul class="item-split" aria-label="Who pays">
+							{#each payers(item) as split (split.userId)}
+								<li>{memberName(split.userId)} <strong>{split.splitPercentage}%</strong></li>
+							{/each}
+						</ul>
 						<div class="item-actions">
 							<button onclick={() => handleSplitItemClick(item.id)}>SPLIT</button>
 							<button onclick={() => deleteItem(item.id)}>DELETE</button>
@@ -420,6 +461,19 @@
 			<div class="item name">Total {currency}</div>
 			<div class="price-title item">{total}</div>
 		</div>
+		{#if shares.length > 0}
+			<section class="shares" aria-label="Who pays">
+				<div class="item-title">Who pays</div>
+				{#each shares as share (share.userId)}
+					<div class="share">
+						<span class="share-name">{memberName(share.userId)}</span>
+						<strong>{share.percentage}%</strong>
+						<span class="price">{(share.amount / 100).toFixed(2)}</span>
+						<div class="share-bar"><div style:width="{share.percentage}%"></div></div>
+					</div>
+				{/each}
+			</section>
+		{/if}
 		{#if isForeignCurrency && group}
 			<label class="total charged">
 				<span class="item name">Charged {group.currency}</span>
