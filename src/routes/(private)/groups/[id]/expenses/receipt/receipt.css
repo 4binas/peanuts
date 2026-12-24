@@ -144,6 +144,106 @@
 		background: repeating-linear-gradient(90deg, currentColor 0 6px, transparent 6px 9px);
 	}
 
+	/* Fills the row height so it is easy to hit */
+	.split-count {
+		width: 100%;
+		min-height: 2.25rem;
+		cursor: pointer;
+	}
+
+	.split-sheet {
+		display: grid;
+		gap: 0.75rem;
+		padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+
+		h3 {
+			font-size: 1.125rem;
+			font-weight: bold;
+			overflow-wrap: anywhere;
+		}
+	}
+
+	.split-member {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 0.5rem;
+		align-items: center;
+		padding: 0.25rem 0;
+	}
+
+	.split-member.excluded .share-name,
+	.split-member.excluded .swatch {
+		opacity: 0.5;
+	}
+
+	.split-toggle {
+		display: flex;
+		align-items: center;
+		gap: 0.625rem;
+		min-width: 0;
+		min-height: 2.75rem;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.split-check {
+		display: grid;
+		place-items: center;
+		width: 1.5rem;
+		height: 1.5rem;
+		flex-shrink: 0;
+		border: 1px solid currentColor;
+	}
+
+	.split-stepper {
+		display: flex;
+		border: 1px solid currentColor;
+
+		button {
+			display: grid;
+			place-items: center;
+			width: 2.75rem;
+			height: 2.75rem;
+			cursor: pointer;
+			touch-action: manipulation;
+		}
+
+		button:disabled {
+			opacity: 0.3;
+			cursor: default;
+		}
+
+		label {
+			display: flex;
+			align-items: center;
+			padding-right: 0.25rem;
+			font-weight: bold;
+		}
+
+		input {
+			all: unset;
+			width: 3ch;
+			height: 2.75rem;
+			text-align: right;
+			/* Below 16px iOS zooms in on focus */
+			font-size: 1rem;
+			appearance: textfield;
+		}
+
+		input::-webkit-inner-spin-button {
+			appearance: none;
+		}
+
+		label:focus-within {
+			outline: 2px solid currentColor;
+		}
+	}
+
+	.split-hint {
+		min-height: 1.5rem;
+		text-align: center;
+	}
+
 	.shares {
 		display: grid;
 		gap: 0.5rem;
@@ -227,16 +327,6 @@
 	.price {
 		text-align: right;
 	}
-}
-
-.split-input {
-	width: 5rem;
-	all: unset;
-	text-align: end;
-}
-
-.split-input:invalid {
-	color: red;
 }
 
 .add-item {

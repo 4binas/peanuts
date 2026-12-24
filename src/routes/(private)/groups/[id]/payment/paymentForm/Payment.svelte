@@ -17,14 +17,25 @@
 			createPayment.fields.fromUserId.set(userId);
 		}
 	});
+
+	const showPayments = () => group && goto(resolve(`/groups/${group.id}/payment`));
+
+	// Leave only once the payment is saved, so the list already contains it
+	const paymentForm = createPayment.enhance(async (instance) => {
+		if (!(await instance.submit())) return;
+		instance.element.reset();
+		await showPayments();
+	});
+
+	const removePayment = async () => {
+		if (!paymentId) return;
+		await deletePayment({ paymentId });
+		await showPayments();
+	};
 </script>
 
 {#if group}
-	<form
-		{...createPayment}
-		class="grid gap-4"
-		onsubmit={() => goto(resolve(`/groups/${group.id}/payment`))}
-	>
+	<form {...paymentForm} class="grid gap-4">
 		<input {...createPayment.fields.paymentId.as('text')} value={paymentId} hidden />
 		<input {...createPayment.fields.groupId.as('text')} value={group.id} hidden />
 		<fieldset class="fieldset">
@@ -81,10 +92,8 @@
 		</fieldset>
 		<button class="btn btn-outline" type="submit">{paymentId ? 'Update' : 'Add'} Payment</button>
 		{#if paymentId}
-			<button
-				class="btn btn-outline text-red-400"
-				type="submit"
-				onclick={() => deletePayment({ paymentId })}>Delete Payment</button
+			<button class="btn btn-outline text-red-400" type="button" onclick={removePayment}
+				>Delete Payment</button
 			>
 		{/if}
 	</form>

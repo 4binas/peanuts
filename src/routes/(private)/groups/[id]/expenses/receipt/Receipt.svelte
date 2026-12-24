@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ImageUp, Plus, Split, X } from '@lucide/svelte';
+	import { Check, ImageUp, Minus, Plus, Split } from '@lucide/svelte';
 	import './receipt.css';
 	import { uuidv4, ZodUUID } from 'zod';
 	import { tick } from 'svelte';
@@ -20,6 +20,7 @@
 	import { resolve } from '$app/paths';
 	import Barcode from './Barcode.svelte';
 	import { allocateCents } from '$lib/allocateCents';
+	import { evenPercentages, setPercentage, splitEvenly, type SplitShare } from '$lib/split';
 	import { CURRENCIES, normalizeCurrency } from '$lib/currency';
 
 	type ReceiptItemWithID = ReceiptItem & { id: ZodUUID };
@@ -32,12 +33,14 @@
 	let items: ReceiptItemWithID[] = $state([]);
 	const getGroupFn = getGroup();
 	const group = $derived(getGroupFn());
-	const defaultReceiptSplit = $derived(
-		group?.members.map((member) => ({
+	const defaultReceiptSplit = $derived.by(() => {
+		const members = group?.members ?? [];
+		const percentages = evenPercentages(members.length);
+		return members.map((member, i) => ({
 			userId: member.userId,
-			splitPercentage: parseInt((100 / group.members.length).toFixed(0))
-		})) || []
-	);
+			splitPercentage: percentages[i]
+		}));
+	});
 	let boughtById = $derived('');
 
 	// One currency per receipt; empty means "the group's currency"
@@ -155,71 +158,58 @@
 
 	let currentItem: ZodUUID | undefined = $state();
 
-	let splitInputs: HTMLInputElement[] = $state([]);
+	// Working copy of the split; only written to the item on save
+	let splitShares: SplitShare[] = $state([]);
+	// People whose percentage was set by hand, oldest first
+	let splitEdited: string[] = $state([]);
 
-	let splitErrorMsg = $state('');
+	const splitTotal = $derived(splitShares.reduce((sum, share) => sum + share.percentage, 0));
+	const splitHint = $derived.by(() => {
+		if (!splitShares.some((share) => share.included)) return 'Choose who pays';
+		if (splitTotal < 100) return `${100 - splitTotal}% left`;
+		return splitTotal > 100 ? `${splitTotal - 100}% too much` : '';
+	});
 
-	const handleSplitInputChange = () => {
-		splitErrorMsg =
-			splitInputs.reduce((acc, input) => acc + parseFloat(input.value), 0) !== 100
-				? 'Split inputs must add up to 100%'
-				: '';
-	};
-
-	const handleSplitSave = () => {
-		if (splitErrorMsg !== '') return;
-		splitModal.close();
-		handleSave();
-	};
-
-	const handleSplitCancel = () => {
-		splitModal.close();
-	};
-
-	const handleSave = () => {
-		if (currentItem) {
-			const item = items.find((item) => item.id === currentItem);
-			if (item && group) {
-				item.receiptSplit = splitInputs.map((input, index) => ({
-					userId: group.members[index].userId,
-					splitPercentage: parseInt(input.value)
-				}));
-			}
-		}
-	};
-
-	const removeSplitPercentage = (splitIdx: number) => {
-		console.log('Test');
-		if (currentItem) {
-			const item = items.find((item) => item.id === currentItem);
-			if (item) {
-				console.log(splitInputs[splitIdx]);
-				const oldValue = parseInt(splitInputs[splitIdx].value);
-				splitInputs.forEach((i, idx) => {
-					if (idx == splitIdx) {
-						i.value = '0';
-					} else {
-						i.value = (parseInt(i.value) + oldValue / (splitInputs.length - 1)).toString();
-					}
-				});
-			}
-		}
-	};
-
-	const handleSplitItemClick = (item: ZodUUID) => {
-		console.log(item);
-		currentItem = item;
-		splitInputs = Array.from(splitModal.querySelectorAll('.split-input'));
-		splitInputs.forEach(
-			(input, index) =>
-				(input.value = (
-					items
-						.find((item) => item.id === currentItem)
-						?.receiptSplit.find((split) => split.userId === group?.members[index].userId)
-						?.splitPercentage || 0
-				).toString())
-		);
+	const openSplit = (id: ZodUUID) => {
+		const item = items.find((item) => item.id === id);
+		if (!item || !group) return;
+		currentItem = id;
+		splitEdited = [];
+		splitShares = group.members.map(({ userId }) => {
+			const percentage =
+				item.receiptSplit.find((split) => split.userId === userId)?.splitPercentage ?? 0;
+			return { userId, percentage, included: percentage > 0 };
+		});
 		splitModal.showModal();
+	};
+
+	const toggleSplitMember = (userId: string) => {
+		splitEdited = [];
+		splitShares = splitEvenly(
+			splitShares.map((share) =>
+				share.userId === userId ? { ...share, included: !share.included } : share
+			)
+		);
+	};
+
+	const splitBetweenEveryone = () => {
+		splitEdited = [];
+		splitShares = splitEvenly(splitShares.map((share) => ({ ...share, included: true })));
+	};
+
+	const changeSplit = (userId: string, value: number) => {
+		splitShares = setPercentage(splitShares, userId, value, splitEdited);
+		splitEdited = [...splitEdited.filter((id) => id !== userId), userId];
+	};
+
+	const saveSplit = () => {
+		const item = items.find((item) => item.id === currentItem);
+		if (!item || splitHint) return;
+		item.receiptSplit = splitShares.map(({ userId, percentage }) => ({
+			userId,
+			splitPercentage: percentage
+		}));
+		splitModal.close();
 	};
 
 	const handleImageSelect = () => {
@@ -316,46 +306,88 @@
 	};
 </script>
 
-<dialog id="my_modal_2" class="modal" bind:this={splitModal}>
-	<div class="modal-box rounded-sm">
-		<h3 class="text-lg font-bold">Split: {items.findLast((i) => i.id == currentItem)?.name}</h3>
-		{#each group?.members as member, idx (member.userId)}
-			<div class="grid grid-cols-[1fr_auto_auto] items-center">
-				<p>{member.user.name}</p>
-				<div>
-					<input
-						class="split-input"
-						type="number"
-						min="0"
-						max="100"
-						step="1"
-						value={items
-							.findLast((i) => i.id == currentItem)
-							?.receiptSplit.find((s) => s.userId == member.userId)?.splitPercentage || 0}
-						onchange={handleSplitInputChange}
-					/>%
-				</div>
-				<button onclick={() => removeSplitPercentage(idx)}><X size={16} /></button>
-			</div>
-		{/each}
-		<div class="flex justify-end gap-4 pt-4">
-			<button class="btn btn-outline" type="button" onclick={handleSplitCancel}> Close </button>
-			<button
-				class="btn btn-outline"
-				type="button"
-				onclick={handleSplitSave}
-				disabled={splitErrorMsg !== ''}
-			>
-				Save
-			</button>
-		</div>
-	</div>
-	<form method="dialog" class="modal-backdrop">
-		<button>close</button>
-	</form>
-</dialog>
-
 <div class="receipt">
+	<dialog class="modal modal-bottom sm:modal-middle" aria-label="Split item" bind:this={splitModal}>
+		<div class="split-sheet modal-box">
+			<h3>Split {items.find((item) => item.id === currentItem)?.name}</h3>
+			<div class="split-bar" aria-hidden="true">
+				{#each splitShares.filter((share) => share.percentage > 0) as share (share.userId)}
+					<div style:flex-grow={share.percentage} data-pattern={memberPattern(share.userId)}></div>
+				{/each}
+			</div>
+			<ul>
+				{#each splitShares as share (share.userId)}
+					{@const name = memberName(share.userId)}
+					<li class="split-member" class:excluded={!share.included}>
+						<button
+							type="button"
+							class="split-toggle"
+							role="checkbox"
+							aria-checked={share.included}
+							onclick={() => toggleSplitMember(share.userId)}
+						>
+							<span class="split-check">
+								{#if share.included}<Check size={18} />{/if}
+							</span>
+							<span class="swatch" data-pattern={memberPattern(share.userId)}></span>
+							<span class="share-name">{name}</span>
+						</button>
+						<div class="split-stepper">
+							<button
+								type="button"
+								aria-label="Less for {name}"
+								disabled={share.percentage <= 0}
+								onclick={() => changeSplit(share.userId, Math.ceil(share.percentage / 5) * 5 - 5)}
+							>
+								<Minus size={18} />
+							</button>
+							<label>
+								<input
+									type="number"
+									inputmode="numeric"
+									min="0"
+									max="100"
+									aria-label="Percentage for {name}"
+									value={share.percentage}
+									onfocus={(e) => e.currentTarget.select()}
+									onchange={(e) => {
+										const input = e.currentTarget;
+										changeSplit(share.userId, input.valueAsNumber);
+										input.value = String(
+											splitShares.find((s) => s.userId === share.userId)?.percentage ?? 0
+										);
+									}}
+								/>%
+							</label>
+							<button
+								type="button"
+								aria-label="More for {name}"
+								disabled={share.percentage >= 100}
+								onclick={() => changeSplit(share.userId, Math.floor(share.percentage / 5) * 5 + 5)}
+							>
+								<Plus size={18} />
+							</button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+			<button type="button" class="btn w-full btn-outline" onclick={splitBetweenEveryone}>
+				Everyone equally
+			</button>
+			<p class="split-hint" role="status">{splitHint}</p>
+			<div class="grid grid-cols-2 gap-3">
+				<button type="button" class="btn btn-outline" onclick={() => splitModal.close()}>
+					Cancel
+				</button>
+				<button type="button" class="btn btn-neutral" disabled={!!splitHint} onclick={saveSplit}>
+					Save
+				</button>
+			</div>
+		</div>
+		<form method="dialog" class="modal-backdrop">
+			<button>close</button>
+		</form>
+	</dialog>
 	<div>
 		<form bind:this={form} {...scanForm} enctype="multipart/form-data" class="grid justify-end">
 			<!-- form content goes here -->
@@ -433,11 +465,14 @@
 									}
 								}}
 							/>
-							<div class="split">
-								<span
-									>{item.receiptSplit.filter((split) => split.splitPercentage !== 0).length}</span
-								>
-							</div>
+							<button
+								type="button"
+								class="split split-count"
+								aria-label="Split {item.name}"
+								onclick={() => openSplit(item.id)}
+							>
+								{payers(item).length}
+							</button>
 							<input
 								type="number"
 								class="item price"
@@ -467,7 +502,7 @@
 							{/each}
 						</div>
 						<div class="item-actions">
-							<button onclick={() => handleSplitItemClick(item.id)}>SPLIT</button>
+							<button onclick={() => openSplit(item.id)}>SPLIT</button>
 							<button onclick={() => deleteItem(item.id)}>DELETE</button>
 						</div>
 					</div>

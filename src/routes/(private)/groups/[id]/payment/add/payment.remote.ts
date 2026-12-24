@@ -15,6 +15,12 @@ import {
 	notifyGroup
 } from '$lib/server/services/notificationService';
 import * as v from 'valibot';
+import { getBalaceSheet } from '../../expenses/expenses.remote';
+
+/** Sends the group's current payments and balances along with the response. */
+async function refreshPayments(groupId: string) {
+	await Promise.all([listPayments({ groupId }).refresh(), getBalaceSheet({ groupId }).refresh()]);
+}
 
 function describePayment(
 	payment: { amount: number; currency: string; fromUserId: string; toUserId: string },
@@ -63,6 +69,7 @@ export const createPayment = form(
 				message: ({ members, recipientId }) =>
 					`updated the payment of ${describePayment(values, members, recipientId)}`
 			});
+			await Promise.all([refreshPayments(groupId), getPayment({ paymentId }).refresh()]);
 			return;
 		}
 
@@ -75,6 +82,7 @@ export const createPayment = form(
 			message: ({ members, recipientId }) =>
 				`recorded a payment of ${describePayment(values, members, recipientId)}`
 		});
+		await refreshPayments(groupId);
 	}
 );
 
@@ -107,6 +115,7 @@ export const deletePayment = command(
 			message: ({ members, recipientId }) =>
 				`deleted the payment of ${describePayment(payment, members, recipientId)}`
 		});
+		await refreshPayments(payment.groupId);
 	}
 );
 
