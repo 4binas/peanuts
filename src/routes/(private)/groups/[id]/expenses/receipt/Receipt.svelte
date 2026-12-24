@@ -145,10 +145,15 @@
 			});
 		}
 		const paying = new Set(items.flatMap((item) => payers(item).map((split) => split.userId)));
-		return Object.entries(cents)
+		const people = Object.entries(cents)
 			.filter(([userId]) => paying.has(userId))
 			.map(([userId, amount]) => ({ userId, amount }))
 			.sort((a, b) => memberIndex(a.userId) - memberIndex(b.userId));
+		const percentages = allocateCents(
+			100,
+			people.map(({ amount }) => Math.max(amount, 0))
+		);
+		return people.map((person, i) => ({ ...person, percentage: percentages[i] }));
 	});
 
 	let fileInput: HTMLInputElement;
@@ -458,7 +463,13 @@
 								inputmode="decimal"
 							/>
 						</div>
-						<div class="split-bar" aria-hidden="true">
+						<div
+							class="split-bar"
+							role="img"
+							aria-label={payers(item)
+								.map((split) => `${memberName(split.userId)} ${split.splitPercentage}%`)
+								.join(', ')}
+						>
 							{#each payers(item) as split (split.userId)}
 								<div
 									style:flex-grow={split.splitPercentage}
@@ -466,15 +477,6 @@
 								></div>
 							{/each}
 						</div>
-						<ul class="item-split" aria-label="Who pays">
-							{#each payers(item) as split (split.userId)}
-								<li title={memberName(split.userId)}>
-									<span class="swatch" style:background={memberColor(split.userId)}></span>
-									<span class="sr-only">{memberName(split.userId)}</span>
-									{split.splitPercentage}%
-								</li>
-							{/each}
-						</ul>
 						<div class="item-actions">
 							<button onclick={() => handleSplitItemClick(item.id)}>SPLIT</button>
 							<button onclick={() => deleteItem(item.id)}>DELETE</button>
@@ -505,6 +507,7 @@
 					<div class="share">
 						<span class="swatch" style:background={memberColor(share.userId)}></span>
 						<span class="share-name">{memberName(share.userId)}</span>
+						<strong>{share.percentage}%</strong>
 						<span class="price">{(share.amount / 100).toFixed(2)}</span>
 					</div>
 				{/each}
