@@ -19,6 +19,7 @@
 
 	import { resolve } from '$app/paths';
 	import Barcode from './Barcode.svelte';
+	import { allocateCents } from '$lib/allocateCents';
 	import { CURRENCIES, normalizeCurrency } from '$lib/currency';
 
 	type ReceiptItemWithID = ReceiptItem & { id: ZodUUID };
@@ -100,6 +101,52 @@
 
 	const total = $derived((items.reduce((acc, item) => acc + item.price, 0) / 100).toFixed(2));
 
+	const memberName = (userId: string) =>
+		group?.members.find((member) => member.userId === userId)?.user.name ?? 'Former member';
+
+	// Number of [data-pattern] fills in receipt.css
+	const PATTERN_COUNT = 8;
+
+	const memberIndex = (userId: string) =>
+		group?.members.findIndex((member) => member.userId === userId) ?? -1;
+
+	/** Fixed fill pattern per member, so a person looks the same on every item. */
+	const memberPattern = (userId: string) => {
+		const index = memberIndex(userId);
+		return index < 0 ? undefined : index % PATTERN_COUNT;
+	};
+
+	/** Everyone who pays part of the item, in the same order as the group's members. */
+	const payers = (item: ReceiptItemWithID) =>
+		item.receiptSplit
+			.filter((split) => split.splitPercentage > 0)
+			.sort((a, b) => memberIndex(a.userId) - memberIndex(b.userId));
+
+	/** What each person pays of the whole receipt, rounded per item like the group balances. */
+	const shares = $derived.by(() => {
+		const cents: Record<string, number> = {};
+		for (const item of items) {
+			const splits = [...item.receiptSplit].sort((a, b) => a.userId.localeCompare(b.userId));
+			const amounts = allocateCents(
+				item.price,
+				splits.map((split) => split.splitPercentage)
+			);
+			splits.forEach((split, i) => {
+				cents[split.userId] = (cents[split.userId] ?? 0) + amounts[i];
+			});
+		}
+		const paying = new Set(items.flatMap((item) => payers(item).map((split) => split.userId)));
+		const people = Object.entries(cents)
+			.filter(([userId]) => paying.has(userId))
+			.map(([userId, amount]) => ({ userId, amount }))
+			.sort((a, b) => memberIndex(a.userId) - memberIndex(b.userId));
+		const percentages = allocateCents(
+			100,
+			people.map(({ amount }) => Math.max(amount, 0))
+		);
+		return people.map((person, i) => ({ ...person, percentage: percentages[i] }));
+	});
+
 	let fileInput: HTMLInputElement;
 
 	let form: HTMLFormElement;
@@ -166,7 +213,10 @@
 		splitInputs.forEach(
 			(input, index) =>
 				(input.value = (
-					items.find((item) => item.id === currentItem)?.receiptSplit[index]?.splitPercentage || 0
+					items
+						.find((item) => item.id === currentItem)
+						?.receiptSplit.find((split) => split.userId === group?.members[index].userId)
+						?.splitPercentage || 0
 				).toString())
 		);
 		splitModal.showModal();
@@ -183,25 +233,28 @@
 		items = items.filter((item) => item.id !== id);
 	};
 
-	$effect(() => {
-		if (parseReceiptImage.result?.receipt) {
-			items = parseReceiptImage.result.receipt.items.map((item) => ({
+	// Fill the form once per scan. The result outlives this component, so reading it in an
+	// effect would refill the form with the last scan whenever a receipt is opened.
+	const scanForm = parseReceiptImage.enhance(async (instance) => {
+		try {
+			if (!(await instance.submit())) return;
+			const scanned = instance.result?.receipt;
+			if (!scanned) return;
+
+			items = scanned.items.map((item) => ({
 				name: item.name,
 				price: item.price,
 				id: uuidv4(),
 				currency: item.currency,
 				receiptSplit: defaultReceiptSplit
 			}));
-
-			storeName = parseReceiptImage.result.receipt.storeName;
-			selectedCurrency = parseReceiptImage.result.receipt.currency ?? '';
+			storeName = scanned.storeName;
+			selectedCurrency = scanned.currency ?? '';
 			chargedInput = null;
-			const parsedDate = new Date(parseReceiptImage.result.receipt.boughtAt);
-			if (Math.abs(differenceInDays(parsedDate, new Date())) <= 30) {
-				boughtAt = parsedDate;
-			} else {
-				boughtAt = new Date();
-			}
+			const parsedDate = new Date(scanned.boughtAt);
+			boughtAt = Math.abs(differenceInDays(parsedDate, new Date())) <= 30 ? parsedDate : new Date();
+			instance.element.reset();
+		} finally {
 			imageLoading = false;
 		}
 	});
@@ -304,12 +357,7 @@
 
 <div class="receipt">
 	<div>
-		<form
-			bind:this={form}
-			{...parseReceiptImage}
-			enctype="multipart/form-data"
-			class="grid justify-end"
-		>
+		<form bind:this={form} {...scanForm} enctype="multipart/form-data" class="grid justify-end">
 			<!-- form content goes here -->
 
 			<!-- <input {...createReceipt.fields.prompt.as('text')} /> -->
@@ -404,6 +452,20 @@
 								inputmode="decimal"
 							/>
 						</div>
+						<div
+							class="split-bar"
+							role="img"
+							aria-label={payers(item)
+								.map((split) => `${memberName(split.userId)} ${split.splitPercentage}%`)
+								.join(', ')}
+						>
+							{#each payers(item) as split (split.userId)}
+								<div
+									style:flex-grow={split.splitPercentage}
+									data-pattern={memberPattern(split.userId)}
+								></div>
+							{/each}
+						</div>
 						<div class="item-actions">
 							<button onclick={() => handleSplitItemClick(item.id)}>SPLIT</button>
 							<button onclick={() => deleteItem(item.id)}>DELETE</button>
@@ -420,6 +482,26 @@
 			<div class="item name">Total {currency}</div>
 			<div class="price-title item">{total}</div>
 		</div>
+		{#if shares.length > 0}
+			<section class="shares" aria-label="Who pays">
+				<div class="split-bar" aria-hidden="true">
+					{#each shares as share (share.userId)}
+						<div
+							style:flex-grow={Math.max(share.amount, 0)}
+							data-pattern={memberPattern(share.userId)}
+						></div>
+					{/each}
+				</div>
+				{#each shares as share (share.userId)}
+					<div class="share">
+						<span class="swatch" data-pattern={memberPattern(share.userId)}></span>
+						<span class="share-name">{memberName(share.userId)}</span>
+						<strong>{share.percentage}%</strong>
+						<span class="price">{(share.amount / 100).toFixed(2)}</span>
+					</div>
+				{/each}
+			</section>
+		{/if}
 		{#if isForeignCurrency && group}
 			<label class="total charged">
 				<span class="item name">Charged {group.currency}</span>
